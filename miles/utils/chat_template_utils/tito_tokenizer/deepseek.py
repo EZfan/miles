@@ -6,12 +6,11 @@ from collections.abc import Callable
 from typing import Any
 
 from miles.utils.chat_template_utils import deepseek
-from miles.utils.chat_template_utils.templates import encoding_dsv4
 from miles.utils.chat_template_utils.message_matcher_hub import assert_messages_append_only_with_allowed_role
+from miles.utils.chat_template_utils.templates import encoding_dsv4
 from miles.utils.chat_template_utils.tito_tokenizer.base import FixedTemplate, TITOTokenizer, _from_last_assistant
 from miles.utils.chat_template_utils.truncation import MarkerPair, TruncationGrammar
 from miles.utils.reasoning import REASONING_DELIMITERS
-
 
 _DEEPSEEK_MODE_KWARG_ALIASES = frozenset({"thinking_mode", "enable_thinking", "thinking"})
 

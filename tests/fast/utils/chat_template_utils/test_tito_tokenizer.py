@@ -701,24 +701,6 @@ _DSV4_TOOL_CALL_BLOCK = (
 )
 
 
-class _DeepSeekV4CharTokenizer:
-    """Code-point ids: ``decode`` reproduces the sampled text exactly, as the real tokenizer does."""
-
-    def __init__(self, name_or_path: str):
-        self.name_or_path = name_or_path
-
-    def encode(self, text, add_special_tokens=False):
-        assert add_special_tokens is False
-        return [ord(c) for c in text]
-
-    def decode(self, token_ids, skip_special_tokens=False):
-        assert skip_special_tokens is False
-        return "".join(chr(i) for i in token_ids)
-
-    def convert_tokens_to_ids(self, token):
-        return {"<｜User｜>": 1, "<｜Assistant｜>": 2, "<think>": 3, "</think>": 4}[token]
-
-
 class TestDeepSeekV4CompletionPostprocess:
     """The stored message must re-render to the sampled completion: prompt render
     + completion text == render of the history with the stored turn appended."""
@@ -726,9 +708,10 @@ class TestDeepSeekV4CompletionPostprocess:
     _USER = [{"role": "user", "content": "q"}]
 
     def _tito(self, tmp_path, tito_cls=DeepSeekV4TITOTokenizer):
-        model_type = "deepseek_v41" if tito_cls is DeepSeekV41TITOTokenizer else "deepseek_v4"
-        (tmp_path / "config.json").write_text(json.dumps({"model_type": model_type}), encoding="utf-8")
-        return tito_cls(_DeepSeekV4CharTokenizer(str(tmp_path)), chat_template_kwargs={"drop_thinking": False})
+        from tests.fast.utils.chat_template_utils.test_deepseek_v4 import _tokenizer
+
+        spec = "dsv41" if tito_cls is DeepSeekV41TITOTokenizer else "dsv4"
+        return tito_cls(_tokenizer(spec))
 
     @staticmethod
     def _postprocess(tito, completion_text, upstream_message, *, thinking=True):
@@ -737,12 +720,15 @@ class TestDeepSeekV4CompletionPostprocess:
             choice=choice,
             assistant_message=upstream_message,
             completion_token_ids=tito.tokenizer.encode(completion_text),
-            template_args={"thinking": thinking, "drop_thinking": False},
+            template_args={"thinking": thinking},
         )
         return choice, stored
 
     def _assert_round_trip(self, tito, stored, completion_text, *, thinking=True):
-        args = {"thinking": thinking, "drop_thinking": False}
+        from tests.fast.utils.chat_template_utils.test_deepseek_v4 import _TOOLS
+
+        # The recipe preserves historical reasoning on tool-enabled requests.
+        args = {"thinking": thinking, "tools": _TOOLS}
         prompt = tito.apply_chat_template(self._USER, add_generation_prompt=True, template_args=args)
         rendered = tito.apply_chat_template(self._USER + [stored], add_generation_prompt=False, template_args=args)
         assert rendered == prompt + completion_text
@@ -827,7 +813,8 @@ class TestDeepSeekV4CompletionPostprocess:
 
         choice, stored = self._postprocess(tito, f"r</think>\n\nHi{_DSV4_EOS}", upstream)
 
-        assert stored is upstream
+        assert stored["content"] == upstream["content"]
+        assert choice["message"] is upstream
         assert choice["meta_info"] == {"existing": True}
 
 

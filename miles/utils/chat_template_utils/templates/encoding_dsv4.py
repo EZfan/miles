@@ -4,7 +4,7 @@
 
 import json
 import re
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any
 
 bos_token: str = "<｜begin▁of▁sentence｜>"
 
@@ -18,12 +18,14 @@ dsml_token: str = "｜DSML｜"
 
 tool_calls_block_name: str = "tool_calls"
 
+
 def to_json(value: Any) -> str:
     """Serialize a value to JSON string."""
     try:
         return json.dumps(value, ensure_ascii=False)
-    except:
+    except (TypeError, ValueError):
         return json.dumps(value, ensure_ascii=True)
+
 
 def tool_calls_to_openai_format(tool_calls):
     """Convert internal tool calls to OpenAI format."""
@@ -38,9 +40,8 @@ def tool_calls_to_openai_format(tool_calls):
         for tool_call in tool_calls
     ]
 
-def decode_dsml_to_arguments(
-    tool_name: str, tool_args: Dict[str, Tuple[str, str]]
-) -> Dict[str, str]:
+
+def decode_dsml_to_arguments(tool_name: str, tool_args: dict[str, tuple[str, str]]) -> dict[str, str]:
     """
     Decode DSML parameters back to a tool call dict.
 
@@ -58,17 +59,12 @@ def decode_dsml_to_arguments(
         return f"{to_json(key)}: {value}"
 
     tool_args_json = (
-        "{"
-        + ", ".join(
-            [_decode_value(k, v, string=is_str) for k, (v, is_str) in tool_args.items()]
-        )
-        + "}"
+        "{" + ", ".join([_decode_value(k, v, string=is_str) for k, (v, is_str) in tool_args.items()]) + "}"
     )
     return dict(name=tool_name, arguments=tool_args_json)
 
-def _read_until_stop(
-    index: int, text: str, stop: List[str]
-) -> Tuple[int, str, Optional[str]]:
+
+def _read_until_stop(index: int, text: str, stop: list[str]) -> tuple[int, str, str | None]:
     """
     Read text from index until one of the stop strings is found.
 
@@ -91,9 +87,8 @@ def _read_until_stop(
         content = text[index:]
         return len(text), content, None
 
-def parse_tool_calls(
-    index: int, text: str
-) -> Tuple[int, Optional[str], List[Dict[str, str]]]:
+
+def parse_tool_calls(index: int, text: str) -> tuple[int, str | None, list[dict[str, str]]]:
     """
     Parse DSML tool calls from text starting at the given index.
 
@@ -105,14 +100,12 @@ def parse_tool_calls(
         Tuple of (new_index, last_stop_token, list_of_tool_call_dicts).
         Each tool call dict has "name" and "arguments" keys.
     """
-    tool_calls: List[Dict[str, Any]] = []
+    tool_calls: list[dict[str, Any]] = []
     stop_token = None
     tool_calls_end_token = f"</{dsml_token}{tool_calls_block_name}>"
 
     while index < len(text):
-        index, _, stop_token = _read_until_stop(
-            index, text, [f"<{dsml_token}invoke", tool_calls_end_token]
-        )
+        index, _, stop_token = _read_until_stop(index, text, [f"<{dsml_token}invoke", tool_calls_end_token])
         if _ != ">\n":
             raise ValueError(f"Tool call format error: expected '>\\n' but got '{_}'")
 
@@ -126,18 +119,14 @@ def parse_tool_calls(
             index, text, [f"<{dsml_token}parameter", f"</{dsml_token}invoke"]
         )
 
-        p_tool_name = re.findall(
-            r'^\s*name="(.*?)">\n$', tool_name_content, flags=re.DOTALL
-        )
+        p_tool_name = re.findall(r'^\s*name="(.*?)">\n$', tool_name_content, flags=re.DOTALL)
         if len(p_tool_name) != 1:
             raise ValueError(f"Tool name format error: '{tool_name_content}'")
         tool_name = p_tool_name[0]
 
-        tool_args: Dict[str, Tuple[str, str]] = {}
+        tool_args: dict[str, tuple[str, str]] = {}
         while stop_token == f"<{dsml_token}parameter":
-            index, param_content, stop_token = _read_until_stop(
-                index, text, [f"/{dsml_token}parameter"]
-            )
+            index, param_content, stop_token = _read_until_stop(index, text, [f"/{dsml_token}parameter"])
 
             param_kv = re.findall(
                 r'^ name="(.*?)" string="(true|false)">(.*?)<$',
@@ -156,16 +145,15 @@ def parse_tool_calls(
                 index, text, [f"<{dsml_token}parameter", f"</{dsml_token}invoke"]
             )
             if content != ">\n":
-                raise ValueError(
-                    f"Parameter format error: expected '>\\n' but got '{content}'"
-                )
+                raise ValueError(f"Parameter format error: expected '>\\n' but got '{content}'")
 
         tool_call = decode_dsml_to_arguments(tool_name=tool_name, tool_args=tool_args)
         tool_calls.append(tool_call)
 
     return index, stop_token, tool_calls
 
-def parse_message_from_completion_text(text: str, thinking_mode: str) -> Dict[str, Any]:
+
+def parse_message_from_completion_text(text: str, thinking_mode: str) -> dict[str, Any]:
     """
     Parse a model completion text into a structured assistant message.
 
@@ -194,17 +182,11 @@ def parse_message_from_completion_text(text: str, thinking_mode: str) -> Dict[st
     is_tool_calling = False
 
     if is_thinking:
-        index, content_delta, stop_token = _read_until_stop(
-            index, text, [thinking_end_token, tool_calls_start_token]
-        )
+        index, content_delta, stop_token = _read_until_stop(index, text, [thinking_end_token, tool_calls_start_token])
         reasoning_content = content_delta
-        assert stop_token == thinking_end_token, (
-            "Invalid thinking format: missing </think>"
-        )
+        assert stop_token == thinking_end_token, "Invalid thinking format: missing </think>"
 
-    index, content_delta, stop_token = _read_until_stop(
-        index, text, [eos_token, tool_calls_start_token]
-    )
+    index, content_delta, stop_token = _read_until_stop(index, text, [eos_token, tool_calls_start_token])
     summary_content = content_delta
     if stop_token == tool_calls_start_token:
         is_tool_calling = True
@@ -229,9 +211,9 @@ def parse_message_from_completion_text(text: str, thinking_mode: str) -> Dict[st
         thinking_end_token,
         dsml_token,
     ]:
-        assert sp_token not in summary_content and sp_token not in reasoning_content, (
-            f"Unexpected special token '{sp_token}' in content"
-        )
+        assert (
+            sp_token not in summary_content and sp_token not in reasoning_content
+        ), f"Unexpected special token '{sp_token}' in content"
 
     return {
         "role": "assistant",
